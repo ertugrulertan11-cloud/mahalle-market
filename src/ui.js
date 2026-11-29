@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { G, $, fmt, esc, clamp, sfx, camera, renderer, native } from './core.js';
 import { icon } from './icons.js';
-import { PRODUCTS, PRODUCT_BY_ID, CATS, ITEMS, ITEM_BY_ID, ITEM_CATS, WALLS, OPENINGS, FLOORS, PAINTS, STAFF, STAFF_BY_ID, INSTANT_MARKUP, xpForLevel, GAME_VERSION, VAN_CAPACITY } from './data.js';
+import { PRODUCTS, PRODUCT_BY_ID, CATS, ITEMS, ITEM_BY_ID, ITEM_CATS, WALLS, OPENINGS, FLOORS, PAINTS, STAFF, STAFF_BY_ID, INSTANT_MARKUP, xpForLevel, GAME_VERSION, VEHICLES, RATING_CATS, PARKING_STANDARD, LEVELS, UPPER_FLOOR_EXTRA } from './data.js';
 import { thumbs, buildItemMesh } from './models.js';
-import { objects, shelves, registers, ofKind, itemOf, storageCap, storageUsed, storageFree, updateDisplay, refreshStorageVisuals, appeal } from './store.js';
-import { agents, staffList, hireStaff, fireStaff, placeOrder, orderCost, onOrder, dockUnits, startVanTrip, acceptChance, customers } from './sim.js';
+import { objects, shelves, registers, ofKind, itemOf, storageCap, storageUsed, storageFree, updateDisplay, refreshStorageVisuals, appeal, parking, applyView, salesBonus } from './store.js';
+import { agents, staffList, hireStaff, fireStaff, placeOrder, orderCost, onOrder, dockUnits, startVanTrip, acceptChance, customers, vehicleDef, buyVehicle, parkingFactor, varietyScore } from './sim.js';
 import { van, truck } from './world.js';
-import { B, setTool, cancelTool, rotateTool, enterBuild, exitBuild, enterLand, exitLand } from './build.js';
+import { B, setTool, cancelTool, rotateTool, enterBuild, exitBuild, enterLand, exitLand, toggleDecorOverlay, showGrid, renderDecorOverlay } from './build.js';
 
 // ================================================================ küçük yardımcılar
 const thumb = (pid, cls = 'thumb') => `<img class="${cls}" src="${thumbs[pid]}" alt="">`;
@@ -139,8 +139,9 @@ function renderStock(body, foot) {
   <div class="meter"><i style="width:${cap ? Math.min(100, used / cap * 100) : 0}%"></i></div>
   <div class="row gap" style="margin:10px 0 4px">
     <button class="btn ${du && van.state === 'parked' ? 'primary' : 'ghost'}" id="vanGo" ${du && van.state === 'parked' ? '' : 'disabled'}>${icon('van', 16)} Rampadan getir</button>
-    <span class="muted small">${hasDriver ? 'Şoför bunu otomatik yapıyor.' : `Kapasite ${VAN_CAPACITY} adet/sefer · Şoför işe alırsan otomatik.`}</span>
+    <span class="muted small">${vehicleDef().name}: ${vehicleDef().cap} adet/sefer · ${hasDriver ? 'Şoför bunu otomatik yapıyor.' : 'Şoför işe alırsan otomatik.'}${parking.garages.length ? '' : ' <b class="bad">Garaj kapısı yok.</b>'}</span>
   </div>
+  <div class="vrow">${VEHICLES.map(v => { const own = (G.S.vehicle || 'minibus') === v.id; const lock = v.level > G.S.level; return `<button class="vcard ${own ? 'on' : ''}" data-veh="${v.id}" ${own || lock || G.S.money < v.price ? 'disabled' : ''}>${icon(v.id === 'kamyon' ? 'truck' : 'van', 18)}<b>${v.name}</b><span>${v.cap} adet</span><em>${own ? 'Sende' : lock ? 'Seviye ' + v.level : fmt(v.price)}</em></button>`; }).join('')}</div>
   <div class="tabs"><button class="${stockTab === 'order' ? 'on' : ''}" data-tab="order">Sipariş ver</button><button class="${stockTab === 'inv' ? 'on' : ''}" data-tab="inv">Stok durumu</button>${staffList().some(a => a.role === 'mudur') ? `<button class="${stockTab === 'mgr' ? 'on' : ''}" data-tab="mgr">Müdür ayarları</button>` : ''}</div>`;
   const un = PRODUCTS.filter(p => p.level <= S.level);
   if (stockTab === 'order') {
@@ -178,6 +179,7 @@ function renderStock(body, foot) {
   body.querySelectorAll('[data-tinc]').forEach(b => b.onclick = () => { const p = PRODUCT_BY_ID[b.dataset.tinc]; S.mgr.targets[p.id] = Math.min(p.box * 40, (S.mgr.targets[p.id] || 0) + p.box); refreshPanel(true); });
   body.querySelectorAll('[data-tdec]').forEach(b => b.onclick = () => { const p = PRODUCT_BY_ID[b.dataset.tdec]; S.mgr.targets[p.id] = Math.max(0, (S.mgr.targets[p.id] || 0) - p.box); refreshPanel(true); });
   const vg = $('#vanGo'); if (vg) vg.onclick = () => startVanTrip();
+  body.querySelectorAll('[data-veh]').forEach(b => b.onclick = () => { const v = VEHICLES.find(x => x.id === b.dataset.veh); confirmBox('Araç satın al', `${esc(v.name)} (${v.cap} adet/sefer) <b>${fmt(v.price)}</b>. Eski aracın yerine geçer.`, 'Satın al', () => { buyVehicle(v.id); refreshPanel(true); }); });
   const mi = $('#mgrInstant'); if (mi) mi.onchange = () => { S.mgr.instant = mi.checked; };
   const ins = $('#instant'); if (ins) ins.onchange = () => { instant = ins.checked; refreshPanel(true); };
   const doO = $('#doOrder'); if (doO) doO.onclick = () => {
@@ -264,8 +266,8 @@ function renderStaff(body, foot) {
   STAFF.forEach(s => {
     const lock = s.level > S.level;
     const needOk = !s.needs || (s.needs === 'register' ? registers().some(r => itemOf(r).kind === 'register') : ofKind(s.needs).length > 0);
-    const needTxt = { register: 'Kasa bankosu gerekir', dumpster: 'Çöp konteyneri gerekir', desk: 'Müdür masası gerekir' }[s.needs];
-    const ic = { kasiyer: 'register', reyon: 'shelf', sofor: 'van', temizlik: 'broom', mudur: 'briefcase', guvenlik: 'shield' }[s.id];
+    const needTxt = { register: 'Kasa bankosu gerekir', dumpster: 'Çöp konteyneri gerekir', desk: 'Müdür masası gerekir', findesk: 'Finans masası gerekir' }[s.needs];
+    const ic = { kasiyer: 'register', reyon: 'shelf', sofor: 'van', temizlik: 'broom', mudur: 'briefcase', guvenlik: 'shield', finans: 'coin' }[s.id];
     h += `<div class="hcard ${lock ? 'locked' : ''}"><div class="hic">${icon(ic, 22)}</div><b>${s.name}</b><span class="small muted">${s.desc}</span>
       ${needTxt ? `<span class="small ${needOk ? 'good' : 'bad'}">${needOk ? icon('check', 12) : icon('alert', 12)} ${needTxt}</span>` : ''}
       <span class="small">${fmt(s.hire)} işe alım · ${fmt(s.wage)}/dk</span>
@@ -307,7 +309,8 @@ function renderStats(body) {
   days.forEach(d => h += `<div class="bar"><i style="height:${d.revenue / max * 100}%"></i><span>${d.day}</span></div>`);
   h += `</div><div class="sec">Mağaza</div><div class="kpis">
     <div><span>Çekicilik</span><b>${appeal()}</b></div><div><span>Raf sayısı</span><b>${shelves().length}</b></div>
-    <div><span>Toplam satış</span><b>${S.stats.sold} adet</b></div><div><span>Yerdeki çöp</span><b>${(window.__litterCount && window.__litterCount()) || 0}</b></div></div>`;
+    <div><span>Toplam satış</span><b>${S.stats.sold} adet</b></div><div><span>Yerdeki çöp</span><b>${(window.__litterCount && window.__litterCount()) || 0}</b></div>
+    <div><span>Bağlı park yeri</span><b>${parking.connected} / ${PARKING_STANDARD}</b></div><div><span>Satış bonusu</span><b>%${Math.round(salesBonus() * 100)}</b></div></div>`;
   body.innerHTML = h;
 }
 
@@ -316,16 +319,17 @@ const TOOLBAR = [
   { id: 'build', icon: 'hammer', label: 'İnşa', key: 'B' }, { id: 'land', icon: 'map', label: 'Arazi', key: 'L' },
   { id: 'stock', icon: 'box', label: 'Depo', key: 'T' }, { id: 'restock', icon: 'shelf', label: 'Raflar', key: 'Y' },
   { id: 'prices', icon: 'tag', label: 'Fiyatlar', key: 'P' }, { id: 'staff', icon: 'users', label: 'Personel', key: 'H' },
-  { id: 'stats', icon: 'chart', label: 'İstatistik', key: 'I' },
+  { id: 'stats', icon: 'chart', label: 'İstatistik', key: 'I' }, { id: 'decor', icon: 'palette', label: 'Dekor', key: 'K' },
 ];
 export function toolbarAction(id) {
+  if (id === 'decor') { toggleDecorOverlay(); sfx.click(); markToolbar(); renderBuildDock(); return; }
   if (id === 'build') { if (G.mode === 'build') exitBuild(); else { closePanel(); if (G.mode === 'land') exitLand(); enterBuild(); renderBuildDock(); } }
   else if (id === 'land') { if (G.mode === 'land') exitLand(); else { closePanel(); if (G.mode === 'build') exitBuild(); enterLand(); } }
   else openPanel(id);
   sfx.click(); markToolbar(); renderBuildDock();
 }
 export function markToolbar() {
-  document.querySelectorAll('#toolbar .tb').forEach(b => b.classList.toggle('on', b.dataset.id === panel || b.dataset.id === G.mode));
+  document.querySelectorAll('#toolbar .tb').forEach(b => b.classList.toggle('on', b.dataset.id === panel || b.dataset.id === G.mode || (b.dataset.id === 'decor' && G.decorOverlay)));
   $('#buildDock').classList.toggle('show', G.mode === 'build');
   $('#landHint').classList.toggle('show', G.mode === 'land');
 }
@@ -341,8 +345,7 @@ function initToolbar() {
 
 // ================================================================ inşa paneli
 let buildCat = 'yapi';
-const BUILD_CATS = [{ id: 'yapi', name: 'Yapı', icon: 'wall' }, { id: 'zemin', name: 'Zemin', icon: 'floor' }, { id: 'boya', name: 'Boya', icon: 'paint' },
-  ...ITEM_CATS.map(c => ({ id: c.id, name: c.name, icon: { raf: 'shelf', sogutma: 'snow', kasa: 'register', depo: 'box', personel: 'briefcase', dekor: 'star', isik: 'lamp', dis: 'tree' }[c.id] }))];
+const BUILD_CATS = [{ id: 'yapi', name: 'Duvar & kapı', icon: 'wall' }, { id: 'zemin', name: 'Zemin & asfalt', icon: 'floor' }, { id: 'boya', name: 'Boya', icon: 'paint' }, ...ITEM_CATS];
 export function renderBuildDock() {
   if (G.mode !== 'build') return;
   const S = G.S; const t = B.tool;
@@ -350,7 +353,8 @@ export function renderBuildDock() {
     <button class="bt ${!t ? 'on' : ''}" data-tool="none" title="Seç">${icon('cursor', 18)}</button>
     <button class="bt ${t?.kind === 'move' ? 'on' : ''}" data-tool="move" title="Taşı (M)">${icon('move', 18)}</button>
     <button class="bt ${t?.kind === 'sell' ? 'on' : ''}" data-tool="sell" title="Sat / Kaldır (X)">${icon('trash', 18)}</button>
-    <button class="bt" data-tool="rot" title="Döndür (R)">${icon('rotate', 18)}</button></div>
+    <button class="bt" data-tool="rot" title="Döndür (R)">${icon('rotate', 18)}</button>
+    <button class="bt ${G.decorOverlay ? 'on' : ''}" data-tool="decor" title="Dekorasyon haritası (K)">${icon('palette', 18)}</button></div>
     <div class="bdCats">${BUILD_CATS.map(c => `<button class="${buildCat === c.id ? 'on' : ''}" data-cat="${c.id}">${icon(c.icon, 16)}<span>${c.name}</span></button>`).join('')}</div><div class="bdItems">`;
   const card = (sel, img, name, price, lvl, extra = '') => {
     const lock = lvl > S.level;
@@ -360,7 +364,7 @@ export function renderBuildDock() {
     WALLS.forEach(w => h += card(t?.kind === 'wall' && t.id === w.id, `<div class="swatch wall ${w.id}" style="--c:#${w.color.toString(16).padStart(6, '0')}">${icon('wall', 26)}</div>`, w.name, fmt(w.price) + '/m', w.level, `data-wall="${w.id}"`));
     OPENINGS.forEach(o => h += card(t?.kind === 'opening' && t.id === o.id, `<div class="swatch">${icon(o.kind === 'door' ? 'door' : 'window', 26)}</div>`, o.name, fmt(o.price), o.level, `data-open="${o.id}"`));
   } else if (buildCat === 'zemin') {
-    FLOORS.forEach(f => h += card(t?.kind === 'floor' && t.id === f.id, `<div class="swatch floor f-${f.id}"></div>`, f.name, fmt(f.price) + '/m²', f.level, `data-floor="${f.id}"`));
+    FLOORS.forEach(f => h += card(t?.kind === 'floor' && t.id === f.id, `<div class="swatch floor f-${f.id}"></div>`, f.name, fmt(f.price) + '/m²', f.level, `data-floor="${f.id}" title="Dekor +${f.decor}${f.road ? ' · araçlar bu yolu kullanır' : ''}"`));
     h += card(t?.kind === 'floor' && t.id === 'none', `<div class="swatch">${icon('x', 26)}</div>`, 'Zemini kaldır', 'Ücretsiz', 1, `data-floor="none"`);
   } else if (buildCat === 'boya') {
     PAINTS.forEach(c => h += card(t?.kind === 'paint' && t.color === c, `<div class="swatch paint" style="background:#${c.toString(16).padStart(6, '0')}"></div>`, '#' + c.toString(16).padStart(6, '0').toUpperCase(), fmt(2) + '/m', 1, `data-paint="${c}"`));
@@ -373,7 +377,7 @@ export function renderBuildDock() {
   dock.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { buildCat = b.dataset.cat; sfx.click(); renderBuildDock(); });
   dock.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => {
     const v = b.dataset.tool; sfx.click();
-    if (v === 'none') cancelTool(); else if (v === 'rot') rotateTool(); else setTool({ kind: v });
+    if (v === 'none') cancelTool(); else if (v === 'rot') rotateTool(); else if (v === 'decor') toggleDecorOverlay(); else setTool({ kind: v });
     renderBuildDock();
   });
   dock.querySelectorAll('[data-wall]').forEach(b => b.onclick = () => { setTool({ kind: 'wall', id: b.dataset.wall }); sfx.click(); renderBuildDock(); });
@@ -473,8 +477,31 @@ function showHelp(fromPause = false) {
 }
 
 // ================================================================ başlat
+export function setView(v) {
+  G.view = clamp(v, 0, LEVELS); applyView(); sfx.click(); updateFloorCtl();
+  if (G.mode === 'build') { showGrid(true); }
+  if (G.decorOverlay) renderDecorOverlay();
+  window.__onViewChange && window.__onViewChange();
+}
+export function updateFloorCtl() {
+  const v = G.view; const lbl = v >= LEVELS ? 'Çatı' : v === 0 ? 'Zemin kat' : v + '. kat';
+  $('#fLabel').innerHTML = `${icon(v >= LEVELS ? 'roof' : 'layers', 16)}<span>${lbl}</span>`;
+  $('#fUp').disabled = v >= (G.mode === 'build' ? LEVELS - 1 : LEVELS); $('#fDown').disabled = v <= 0;
+}
+function ratingPopover() {
+  const rc = G.S.rc; let h = `<b class="rpTitle">Mağaza puanı ${G.S.rating.toFixed(1)}</b>`;
+  RATING_CATS.forEach(c => { const v = rc[c.id] ?? 3.5; const cls = v >= 4 ? 'good' : v >= 2.8 ? 'warn' : 'bad'; h += `<div class="rpRow"><span>${c.name}</span><div class="rpBar ${cls}"><i style="width:${(v / 5) * 100}%"></i></div><em>${v.toFixed(1)}</em></div><div class="rpTip">${c.tip}</div>`; });
+  h += `<div class="rpFoot">Bağlı park yeri: <b>${parking.connected}</b> / ${PARKING_STANDARD} · Müşteri etkisi %${Math.round(parkingFactor() * 100)}</div>`;
+  return h;
+}
 export function initUI() {
   initToolbar();
+  $('#fUp').innerHTML = icon('up', 18); $('#fDown').innerHTML = icon('down', 18);
+  $('#fUp').onclick = () => setView(G.view + 1); $('#fDown').onclick = () => setView(G.view - 1);
+  const rp = $('#ratingPop'), rb = $('#hRatingPill');
+  rb.onmouseenter = () => { rp.innerHTML = ratingPopover(); rp.classList.add('show'); };
+  rb.onmouseleave = () => rp.classList.remove('show');
+  updateFloorCtl();
   $('#hOpen').onclick = () => { G.S.open = !G.S.open; sfx.open(); toast(G.S.open ? `${icon('door', 16)} Mağaza açıldı` : `${icon('door', 16)} Mağaza kapandı. İçerideki müşteriler alışverişini bitirecek.`, G.S.open ? 'good' : ''); updateHUD(); };
   $('#hMoneyPill').onclick = () => openPanel('stats');
   $('#hStorage').onclick = () => openPanel('stock');

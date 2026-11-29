@@ -266,10 +266,16 @@ export function updateTraffic(dt) {
 }
 
 // ---------------------------------------------------------------- mağaza minibüsü ve tedarik kamyonu
-export const van = { mesh: makeVan(), x: 0, state: 'parked', load: 0, timer: 0, dir: 1 };
+export const van = { mesh: makeVan(), x: 0, z: 0, state: 'parked', load: {}, timer: 0, pts: [], i: 0 };
+export function setVanModel(id) {
+  const old = van.mesh; const m = id === 'kamyon' ? makeTruck('MARKET') : makeVan();
+  if (id === 'kamyonet') m.scale.set(1.15, 1.12, 1.05);
+  if (id === 'kamyon') m.scale.set(0.8, 0.85, 0.85);
+  m.position.copy(old.position); m.rotation.copy(old.rotation); scene.remove(old); scene.add(m); van.mesh = m;
+}
 export const truck = { mesh: makeTruck(), x: -140, state: 'idle', timer: 0 };
 export function initVehicles(homeX) {
-  van.x = homeX; van.mesh.position.set(van.x, 0, ROAD.stopZ); scene.add(van.mesh);
+  van.x = homeX; van.z = ROAD.stopZ; van.mesh.position.set(van.x, 0, van.z); scene.add(van.mesh);
   truck.mesh.position.set(truck.x, 0, ROAD.stopZ); scene.add(truck.mesh);
 }
 

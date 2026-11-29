@@ -125,6 +125,10 @@ export function makeTextures() {
       g.strokeStyle = 'rgba(140,140,150,.3)'; g.strokeRect(0, 0, w, h);
     }),
   };
+  TEX.asphaltTile = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#44474d'; g.fillRect(0, 0, w, h); noise(g, w, h, 6000, 0.2); });
+  TEX.grassTile = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#5f9a40'; g.fillRect(0, 0, w, h); for (let i = 0; i < 1500; i++) { g.strokeStyle = `rgba(${60 + Math.random() * 50},${120 + Math.random() * 60},40,.6)`; const x = Math.random() * w, y = Math.random() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + rand(-1, 1), y - 3 - Math.random() * 4); g.stroke(); } });
+  TEX.paver = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#b9a58c'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(70,55,40,.45)'; g.lineWidth = 3; for (let r = 0; r < 4; r++) { g.beginPath(); g.moveTo(0, r * 32); g.lineTo(w, r * 32); g.stroke(); for (let c = 0; c < 3; c++) { const x = c * 64 + (r % 2) * 32; g.beginPath(); g.moveTo(x, r * 32); g.lineTo(x, r * 32 + 32); g.stroke(); } } noise(g, w, h, 2500, 0.1); });
+  TEX.staffSign = canvasTex(256, 96, (g) => { g.fillStyle = '#2c3038'; g.fillRect(0, 0, 256, 96); g.fillStyle = '#f2c230'; g.font = '800 34px sans-serif'; g.textAlign = 'center'; g.fillText('PERSONEL', 128, 60); });
   TEX.cardboard = canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#c59a66'; g.fillRect(0, 0, w, h); noise(g, w, h, 2500, 0.1); g.fillStyle = '#b5884f'; g.fillRect(0, 56, w, 16); });
 }
 

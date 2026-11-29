@@ -61,6 +61,13 @@ const P = {
   pause_c: '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>',
   levelup: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   thief: '<path d="M4 9.5C4 6 7.6 3 12 3s8 3 8 6.5"/><path d="M3 10h18v3H3z"/><circle cx="8.5" cy="11.5" r=".8"/><circle cx="15.5" cy="11.5" r=".8"/><path d="M7 17c1.5 2 8.5 2 10 0"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-9 9"/>',
+  stairs: '<path d="M3 20h5v-5h5v-5h5V5h3"/>',
+  car: '<path d="M5 16H3v-4l2-5h12l3 5v4h-2"/><circle cx="7.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="16.5" r="1.8"/><path d="M9.5 16.5h5M5 12h14"/>',
+  palette: '<path d="M12 3a9 9 0 100 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 005-5C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  roof: '<path d="M3 12l9-7 9 7"/><path d="M6 10v9h12v-9"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
   wifi: '<path d="M2 8.5a15 15 0 0120 0M5 12a10 10 0 0114 0M8.5 15.5a5 5 0 017 0M12 19v.01"/>',
 };

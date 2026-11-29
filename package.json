@@ -1,0 +1,9 @@
+{
+  "name": "mahalle-market",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Mahalle Market - market kurma oyunu",
+  "scripts": { "build": "./publish.sh" },
+  "dependencies": { "three": "^0.187.0", "esbuild": "^0.25.0" },
+  "devDependencies": { "@electron/packager": "^18.3.0" }
+}
